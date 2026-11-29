@@ -1,0 +1,1512 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Neon Air Drum Kit — Hand-Tracking Studio</title>
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Font: Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- MediaPipe Hands & Camera Utils via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* Custom slider styling and subtle studio polish */
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      overscroll-behavior: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    input[type='range'] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(148, 163, 184, 0.25);
+      height: 6px;
+      border-radius: 9999px;
+      outline: none;
+    }
+
+    input[type='range']::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      box-shadow: 0 0 10px rgba(56, 189, 248, 0.75);
+      transition: transform 0.15s ease;
+    }
+
+    input[type='range']::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+    }
+
+    @keyframes pulseBeat {
+      0%, 100% { transform: scale(1); opacity: 0.65; }
+      50% { transform: scale(1.35); opacity: 1; }
+    }
+    .beat-pulse {
+      animation: pulseBeat 0.16s ease-out;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen w-screen overflow-hidden flex flex-col">
+
+  <!-- =================================================================== -->
+  <!-- TOP HUD BAR                                                         -->
+  <!-- =================================================================== -->
+  <header class="glass-panel border-b border-slate-800/80 px-3 py-2.5 sm:px-5 z-30 shrink-0">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2 sm:gap-4">
+
+      <!-- Brand & Live Status -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 via-indigo-500 to-fuchsia-500 flex items-center justify-center shadow-lg shadow-cyan-500/20 shrink-0">
+          <!-- Drumstick SVG Icon -->
+          <svg class="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 22 16 8" />
+            <circle cx="18" cy="6" r="2.5" fill="currentColor" />
+            <path d="M22 22 8 8" />
+            <circle cx="6" cy="6" r="2.5" fill="currentColor" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-sm sm:text-base font-extrabold tracking-tight bg-gradient-to-r from-cyan-300 via-white to-fuchsia-300 bg-clip-text text-transparent leading-tight">
+            AIR DRUMS
+          </h1>
+          <div class="flex items-center gap-1.5 text-[11px] text-slate-400 font-medium">
+            <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="statusText">Audio Ready • Tap or Enable Cam</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Controls Cluster -->
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+
+        <!-- Camera Toggle -->
+        <button id="btnToggleCam" type="button"
+          class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/40 transition active:scale-95">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M23 7l-7 5 7 5V7z"></path>
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+          </svg>
+          <span id="camBtnLabel">Enable Cam</span>
+        </button>
+
+        <!-- Strike Mode / Touch Mode Toggle -->
+        <div class="flex items-center bg-slate-900/90 border border-slate-700/80 rounded-xl p-0.5 text-xs font-semibold">
+          <button id="btnModeStrike" type="button"
+            class="px-2.5 py-1 rounded-lg bg-indigo-500 text-white shadow transition">
+            Strike
+          </button>
+          <button id="btnModeTouch" type="button"
+            class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition">
+            Touch
+          </button>
+        </div>
+
+        <!-- Sensitivity Slider -->
+        <div id="sensitivityWrap" class="flex items-center gap-2 bg-slate-900/80 border border-slate-800 rounded-xl px-2.5 py-1.5" title="Adjust downward strike speed threshold">
+          <span class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider hidden sm:inline">Sens</span>
+          <input id="sensitivitySlider" type="range" min="1" max="10" value="6" class="w-16 sm:w-20" />
+          <span id="sensitivityVal" class="text-xs font-bold text-cyan-300 w-4 text-center">6</span>
+        </div>
+
+        <!-- Skeleton Visibility Toggle -->
+        <button id="btnToggleSkeleton" type="button"
+          class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 transition active:scale-95"
+          title="Toggle hand landmark skeleton">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 11V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0"></path>
+            <path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v2"></path>
+            <path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8"></path>
+            <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"></path>
+          </svg>
+          <span class="hidden md:inline">Skeleton</span>
+        </button>
+
+        <!-- Metronome Toggle & BPM -->
+        <div class="flex items-center gap-1.5 bg-slate-900/80 border border-slate-800 rounded-xl px-2 py-1">
+          <button id="btnMetronome" type="button"
+            class="flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition">
+            <span id="metroDot" class="w-2.5 h-2.5 rounded-full bg-slate-600 transition-colors"></span>
+            <span>BPM</span>
+          </button>
+          <input id="bpmInput" type="number" min="50" max="200" value="110"
+            class="w-12 bg-slate-950/90 border border-slate-700 rounded-lg px-1.5 py-0.5 text-xs font-bold text-center text-white focus:outline-none focus:border-cyan-400" />
+        </div>
+
+      </div>
+    </div>
+  </header>
+
+  <!-- =================================================================== -->
+  <!-- MAIN INTERACTIVE STAGE                                              -->
+  <!-- =================================================================== -->
+  <main id="stageContainer" class="relative flex-1 w-full overflow-hidden bg-slate-950">
+
+    <!-- Hidden Webcam Video Source -->
+    <video id="webcamVideo" class="hidden" playsinline muted></video>
+
+    <!-- Full-Stage Interactive Canvas -->
+    <canvas id="drumCanvas" class="block w-full h-full cursor-pointer touch-none"></canvas>
+
+    <!-- Non-blocking Toast Notification -->
+    <div id="toastBox"
+      class="pointer-events-none fixed bottom-5 left-1/2 -translate-x-1/2 z-40 opacity-0 translate-y-3 transition-all duration-300">
+      <div id="toastMessage"
+        class="glass-panel border border-cyan-500/40 text-slate-100 text-xs sm:text-sm font-medium px-4 py-2.5 rounded-2xl shadow-2xl shadow-cyan-950/50">
+      </div>
+    </div>
+
+    <!-- Bottom Keyboard Hint Pill -->
+    <div class="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-20 hidden sm:flex items-center gap-2 glass-panel border border-slate-800/80 px-4 py-1.5 rounded-full text-[11px] text-slate-400">
+      <span class="text-slate-300 font-semibold">Controls:</span>
+      <span>Wave &amp; Strike with Index Fingers</span>
+      <span class="text-slate-600">•</span>
+      <span>Click / Tap Pads</span>
+      <span class="text-slate-600">•</span>
+      <span>Keys: <strong class="text-cyan-300">A S D F J K L</strong> &amp; <strong class="text-cyan-300">Space</strong></span>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- WELCOME / START OVERLAY                                           -->
+    <!-- ================================================================= -->
+    <div id="welcomeOverlay"
+      class="absolute inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-md transition-opacity duration-300">
+      <div class="max-w-md w-full glass-panel border border-slate-700/70 rounded-3xl p-6 sm:p-8 shadow-2xl shadow-indigo-950/60 text-center">
+        <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-cyan-400 via-indigo-500 to-fuchsia-500 flex items-center justify-center shadow-xl shadow-cyan-500/25">
+          <svg class="w-9 h-9 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M2 22 16 8" />
+            <circle cx="18" cy="6" r="2.5" fill="currentColor" />
+            <path d="M22 22 8 8" />
+            <circle cx="6" cy="6" r="2.5" fill="currentColor" />
+          </svg>
+        </div>
+
+        <h2 class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white mb-2">
+          Neon Air Drum Kit
+        </h2>
+        <p class="text-sm text-slate-300 leading-relaxed mb-6">
+          Turn your webcam into a velocity-sensitive virtual drum studio. Strike the glowing pads in mid-air with your index fingers, or play instantly with mouse, touch, or keyboard.
+        </p>
+
+        <div class="grid grid-cols-3 gap-2 mb-6 text-[11px] text-slate-300">
+          <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+            <div class="font-bold text-cyan-300 mb-0.5">2-Hand Track</div>
+            <div class="text-slate-400">MediaPipe AI</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+            <div class="font-bold text-fuchsia-300 mb-0.5">Web Audio</div>
+            <div class="text-slate-400">7 Synth Drums</div>
+          </div>
+          <div class="bg-slate-900/80 border border-slate-800 rounded-xl p-2.5">
+            <div class="font-bold text-emerald-300 mb-0.5">Zero Latency</div>
+            <div class="text-slate-400">100% Local</div>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-2.5">
+          <button id="btnStartFull" type="button"
+            class="w-full py-3.5 px-5 rounded-2xl font-bold text-sm sm:text-base text-white bg-gradient-to-r from-cyan-500 via-indigo-500 to-fuchsia-500 hover:brightness-110 shadow-lg shadow-indigo-500/30 transition active:scale-[0.98]">
+            Start Camera &amp; Audio
+          </button>
+          <button id="btnStartNoCam" type="button"
+            class="w-full py-2.5 px-5 rounded-2xl font-semibold text-xs sm:text-sm text-slate-300 bg-slate-800/80 hover:bg-slate-800 border border-slate-700 transition active:scale-[0.98]">
+            Play Without Camera (Mouse / Touch / Keys)
+          </button>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- =================================================================== -->
+  <!-- APPLICATION LOGIC                                                   -->
+  <!-- =================================================================== -->
+  <script>
+    (function () {
+      'use strict';
+
+      // =================================================================
+      // 1. WEB AUDIO API DRUM SYNTHESIZER ENGINE
+      // =================================================================
+      class DrumSynthEngine {
+        constructor() {
+          this.ctx = null;
+          this.masterGain = null;
+          this.compressor = null;
+          this.noiseBuffer = null;
+        }
+
+        /**
+         * Initializes or resumes the AudioContext on a user gesture.
+         */
+        init() {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            this.ctx = new AudioCtx();
+
+            // Master compressor to keep simultaneous drum hits punchy & prevent clipping
+            this.compressor = this.ctx.createDynamicsCompressor();
+            this.compressor.threshold.setValueAtTime(-12, this.ctx.currentTime);
+            this.compressor.knee.setValueAtTime(18, this.ctx.currentTime);
+            this.compressor.ratio.setValueAtTime(6, this.ctx.currentTime);
+            this.compressor.attack.setValueAtTime(0.002, this.ctx.currentTime);
+            this.compressor.release.setValueAtTime(0.15, this.ctx.currentTime);
+
+            this.masterGain = this.ctx.createGain();
+            this.masterGain.gain.setValueAtTime(0.95, this.ctx.currentTime);
+
+            this.compressor.connect(this.masterGain);
+            this.masterGain.connect(this.ctx.destination);
+
+            this.noiseBuffer = this._createNoiseBuffer(2.0);
+          }
+          if (this.ctx.state === 'suspended') {
+            this.ctx.resume();
+          }
+        }
+
+        /**
+         * Pre-generates white noise buffer for snares, hi-hats, and cymbals.
+         */
+        _createNoiseBuffer(durationSec) {
+          const sampleRate = this.ctx.sampleRate;
+          const length = Math.floor(sampleRate * durationSec);
+          const buffer = this.ctx.createBuffer(1, length, sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < length; i++) {
+            data[i] = Math.random() * 2 - 1;
+          }
+          return buffer;
+        }
+
+        /**
+         * Plays a synthesized drum voice by ID with velocity (0.25 to 1.0).
+         */
+        play(drumId, velocity = 0.85) {
+          this.init();
+          const v = Math.max(0.25, Math.min(1.0, velocity));
+          const now = this.ctx.currentTime;
+
+          switch (drumId) {
+            case 'kick':
+              this._playKick(now, v);
+              break;
+            case 'snare':
+              this._playSnare(now, v);
+              break;
+            case 'hihat':
+              this._playHiHat(now, v);
+              break;
+            case 'crash':
+              this._playCrash(now, v);
+              break;
+            case 'ride':
+              this._playRide(now, v);
+              break;
+            case 'hightom':
+              this._playTom(now, v, 215, 110, 0.28);
+              break;
+            case 'floortom':
+              this._playTom(now, v, 130, 62, 0.38);
+              break;
+          }
+        }
+
+        _playKick(now, v) {
+          // Sub punch sine sweep
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(155, now);
+          osc.frequency.exponentialRampToValueAtTime(44, now + 0.085);
+          osc.frequency.exponentialRampToValueAtTime(32, now + 0.32);
+
+          gain.gain.setValueAtTime(v * 1.15, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+          osc.connect(gain);
+          gain.connect(this.compressor);
+          osc.start(now);
+          osc.stop(now + 0.38);
+
+          // Beater click transient
+          const clickOsc = this.ctx.createOscillator();
+          const clickGain = this.ctx.createGain();
+          clickOsc.type = 'triangle';
+          clickOsc.frequency.setValueAtTime(1200, now);
+          clickOsc.frequency.exponentialRampToValueAtTime(180, now + 0.018);
+
+          clickGain.gain.setValueAtTime(v * 0.45, now);
+          clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.022);
+
+          clickOsc.connect(clickGain);
+          clickGain.connect(this.compressor);
+          clickOsc.start(now);
+          clickOsc.stop(now + 0.025);
+        }
+
+        _playSnare(now, v) {
+          // Snare wire noise burst
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer;
+
+          const hp = this.ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.setValueAtTime(1200, now);
+
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(2800, now);
+          bp.Q.setValueAtTime(0.7, now);
+
+          const noiseGain = this.ctx.createGain();
+          noiseGain.gain.setValueAtTime(v * 0.85, now);
+          noiseGain.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
+
+          noise.connect(hp);
+          hp.connect(bp);
+          bp.connect(noiseGain);
+          noiseGain.connect(this.compressor);
+          noise.start(now);
+          noise.stop(now + 0.23);
+
+          // Snare drum shell tone
+          const body = this.ctx.createOscillator();
+          const bodyGain = this.ctx.createGain();
+          body.type = 'triangle';
+          body.frequency.setValueAtTime(205, now);
+          body.frequency.exponentialRampToValueAtTime(115, now + 0.09);
+
+          bodyGain.gain.setValueAtTime(v * 0.75, now);
+          bodyGain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+
+          body.connect(bodyGain);
+          bodyGain.connect(this.compressor);
+          body.start(now);
+          body.stop(now + 0.14);
+        }
+
+        _playHiHat(now, v) {
+          // Crisp high-passed noise + metallic partials
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer;
+
+          const hp = this.ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.setValueAtTime(7200, now);
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(v * 0.55, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+          noise.connect(hp);
+          hp.connect(gain);
+          gain.connect(this.compressor);
+          noise.start(now);
+          noise.stop(now + 0.085);
+
+          // Metallic square partials (classic drum machine ratios)
+          const ratios = [296, 415, 543, 680, 825];
+          const metalFilter = this.ctx.createBiquadFilter();
+          metalFilter.type = 'highpass';
+          metalFilter.frequency.setValueAtTime(6500, now);
+
+          const metalGain = this.ctx.createGain();
+          metalGain.gain.setValueAtTime(v * 0.22, now);
+          metalGain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+
+          metalFilter.connect(metalGain);
+          metalGain.connect(this.compressor);
+
+          ratios.forEach((freq) => {
+            const osc = this.ctx.createOscillator();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(freq * 4, now);
+            osc.connect(metalFilter);
+            osc.start(now);
+            osc.stop(now + 0.07);
+          });
+        }
+
+        _playCrash(now, v) {
+          // Shimmering wide cymbal noise
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer;
+
+          const hp = this.ctx.createBiquadFilter();
+          hp.type = 'highpass';
+          hp.frequency.setValueAtTime(3600, now);
+
+          const peak = this.ctx.createBiquadFilter();
+          peak.type = 'peaking';
+          peak.frequency.setValueAtTime(7500, now);
+          peak.gain.setValueAtTime(6, now);
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(v * 0.72, now);
+          gain.gain.exponentialRampToValueAtTime(v * 0.25, now + 0.25);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 1.35);
+
+          noise.connect(hp);
+          hp.connect(peak);
+          peak.connect(gain);
+          gain.connect(this.compressor);
+          noise.start(now);
+          noise.stop(now + 1.4);
+
+          // Metallic overtone shimmer
+          const freqs = [312, 467, 589, 773, 1021];
+          const mGain = this.ctx.createGain();
+          mGain.gain.setValueAtTime(v * 0.14, now);
+          mGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+
+          const mFilter = this.ctx.createBiquadFilter();
+          mFilter.type = 'bandpass';
+          mFilter.frequency.setValueAtTime(5200, now);
+          mFilter.Q.setValueAtTime(0.8, now);
+
+          mFilter.connect(mGain);
+          mGain.connect(this.compressor);
+
+          freqs.forEach((f) => {
+            const osc = this.ctx.createOscillator();
+            osc.type = 'square';
+            osc.frequency.setValueAtTime(f * 3.1, now);
+            osc.connect(mFilter);
+            osc.start(now);
+            osc.stop(now + 0.95);
+          });
+        }
+
+        _playRide(now, v) {
+          // Distinct metallic bell ping
+          const ping = this.ctx.createOscillator();
+          const pingGain = this.ctx.createGain();
+          ping.type = 'triangle';
+          ping.frequency.setValueAtTime(2480, now);
+          pingGain.gain.setValueAtTime(v * 0.22, now);
+          pingGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+          ping.connect(pingGain);
+          pingGain.connect(this.compressor);
+          ping.start(now);
+          ping.stop(now + 0.45);
+
+          // Sustained wash
+          const noise = this.ctx.createBufferSource();
+          noise.buffer = this.noiseBuffer;
+
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.setValueAtTime(6400, now);
+          bp.Q.setValueAtTime(1.4, now);
+
+          const gain = this.ctx.createGain();
+          gain.gain.setValueAtTime(v * 0.5, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.85);
+
+          noise.connect(bp);
+          bp.connect(gain);
+          gain.connect(this.compressor);
+          noise.start(now);
+          noise.stop(now + 0.9);
+        }
+
+        _playTom(now, v, startFreq, endFreq, decay) {
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(startFreq, now);
+          osc.frequency.exponentialRampToValueAtTime(endFreq, now + decay * 0.65);
+
+          gain.gain.setValueAtTime(v * 0.95, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + decay);
+
+          osc.connect(gain);
+          gain.connect(this.compressor);
+          osc.start(now);
+          osc.stop(now + decay + 0.03);
+
+          // Stick attack
+          const stick = this.ctx.createOscillator();
+          const stickGain = this.ctx.createGain();
+          stick.type = 'triangle';
+          stick.frequency.setValueAtTime(startFreq * 2.4, now);
+          stickGain.gain.setValueAtTime(v * 0.28, now);
+          stickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+          stick.connect(stickGain);
+          stickGain.connect(this.compressor);
+          stick.start(now);
+          stick.stop(now + 0.04);
+        }
+
+        /**
+         * Crisp woodblock/click sound for the BPM metronome.
+         */
+        playMetronomeClick(isAccent) {
+          this.init();
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(isAccent ? 1400 : 950, now);
+          gain.gain.setValueAtTime(isAccent ? 0.32 : 0.2, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+
+          osc.connect(gain);
+          gain.connect(this.compressor);
+          osc.start(now);
+          osc.stop(now + 0.05);
+        }
+      }
+
+      // =================================================================
+      // 2. APPLICATION STATE & DRUM PAD DEFINITIONS
+      // =================================================================
+      const synth = new DrumSynthEngine();
+
+      // DOM References
+      const stageContainer = document.getElementById('stageContainer');
+      const canvas = document.getElementById('drumCanvas');
+      const ctx = canvas.getContext('2d');
+      const videoEl = document.getElementById('webcamVideo');
+
+      const welcomeOverlay = document.getElementById('welcomeOverlay');
+      const btnStartFull = document.getElementById('btnStartFull');
+      const btnStartNoCam = document.getElementById('btnStartNoCam');
+
+      const btnToggleCam = document.getElementById('btnToggleCam');
+      const camBtnLabel = document.getElementById('camBtnLabel');
+      const statusDot = document.getElementById('statusDot');
+      const statusText = document.getElementById('statusText');
+
+      const btnModeStrike = document.getElementById('btnModeStrike');
+      const btnModeTouch = document.getElementById('btnModeTouch');
+      const sensitivitySlider = document.getElementById('sensitivitySlider');
+      const sensitivityVal = document.getElementById('sensitivityVal');
+      const sensitivityWrap = document.getElementById('sensitivityWrap');
+
+      const btnToggleSkeleton = document.getElementById('btnToggleSkeleton');
+      const btnMetronome = document.getElementById('btnMetronome');
+      const metroDot = document.getElementById('metroDot');
+      const bpmInput = document.getElementById('bpmInput');
+
+      const toastBox = document.getElementById('toastBox');
+      const toastMessage = document.getElementById('toastMessage');
+
+      // Runtime State
+      const state = {
+        cameraActive: false,
+        cameraLoading: false,
+        detectionMode: 'strike', // 'strike' | 'touch'
+        sensitivity: 6,          // 1 (harder strike needed) to 10 (very sensitive)
+        showSkeleton: true,
+        metronomeOn: false,
+        bpm: 110,
+        metronomeTimer: null,
+        metronomeBeat: 0,
+        canvasW: 0,
+        canvasH: 0,
+        latestHands: [],         // Latest MediaPipe multiHandLandmarks
+        videoReady: false,
+        toastTimeout: null,
+      };
+
+      // Responsive Drum Pads (normalized nx, ny in [0, 1] and relative radius scale)
+      const drumPads = [
+        {
+          id: 'crash',
+          label: 'CRASH',
+          key: 'A',
+          nx: 0.16,
+          ny: 0.22,
+          rScale: 0.115,
+          color: '#22d3ee', // Cyan
+          glow: 'rgba(34, 211, 238, 0.55)',
+          hitIntensity: 0,
+          lastHitTime: 0,
+        },
+        {
+          id: 'hihat',
+          label: 'HI-HAT',
+          key: 'S',
+          nx: 0.14,
+          ny: 0.54,
+          rScale: 0.105,
+          color: '#facc15', // Yellow
+          glow: 'rgba(250, 204, 21, 0.55)',
+          hitIntensity: 0,
+          lastHitTime: 0,
+        },
+        {
+          id: 'hightom',
+          label: 'HIGH TOM',
+          key: 'D',
+          nx: 0.37,
+          ny: 0.27,
+          rScale: 0.11,
+          color: '#a78bfa', // Violet
+          glow: 'rgba(167, 139, 250, 0.55)',
+          hitIntensity: 0,
+          lastHitTime: 0,
+        },
+        {
+          id: 'floortom',
+          label: 'FLOOR TOM',
+          key: 'J',
+          nx: 0.63,
+          ny: 0.27,
+          rScale: 0.115,
+          color: '#e879f9', // Fuchsia
+          glow: 'rgba(232, 121, 249, 0.55)',
+          hitIntensity: 0,
+          lastHitTime: 0,
+        },
+        {
+          id: 'ride',
+          label: 'RIDE',
+          key: 'K',
+          nx: 0.84,
+          ny: 0.22,
+          rScale: 0.115,
+          color: '#34d399', // Emerald
+          glow: 'rgba(52, 211, 153, 0.55)',
+          hitIntensity: 0,
+          lastHitTime: 0,
+        },
+        {
+          id: 'snare',
+          label: 'SNARE',
+          key: 'F',
+          nx: 0.34,
+          ny: 0.69,
+          rScale: 0.125,
+          color: '#fb7185', // Rose
+          glow: 'rgba(251, 113, 133, 0.6)',
+          hitIntensity: 0,
+          lastHitTime: 0,
+        },
+        {
+          id: 'kick',
+          label: 'KICK',
+          key: 'L',
+          nx: 0.66,
+          ny: 0.69,
+          rScale: 0.135,
+          color: '#38bdf8', // Sky
+          glow: 'rgba(56, 189, 248, 0.6)',
+          hitIntensity: 0,
+          lastHitTime: 0,
+        },
+      ];
+
+      // Visual FX pools
+      const ripples = [];
+      const particles = [];
+
+      // Per-hand tracking memory for velocity & pad entry detection
+      // Keyed by hand index (0 or 1)
+      const handTrackers = {
+        0: { prevY: null, prevTime: 0, smoothedVy: 0, insidePads: new Set(), trail: [] },
+        1: { prevY: null, prevTime: 0, smoothedVy: 0, insidePads: new Set(), trail: [] },
+      };
+
+      const PAD_COOLDOWN_MS = 135;
+
+      // MediaPipe Hand Skeleton Connections
+      const HAND_CONNECTIONS = [
+        [0, 1], [1, 2], [2, 3], [3, 4],
+        [0, 5], [5, 6], [6, 7], [7, 8],
+        [5, 9], [9, 10], [10, 11], [11, 12],
+        [9, 13], [13, 14], [14, 15], [15, 16],
+        [13, 17], [17, 18], [18, 19], [19, 20],
+        [0, 17],
+      ];
+
+      // =================================================================
+      // 3. HELPER FUNCTIONS & UI UTILITIES
+      // =================================================================
+      function showToast(msg, duration = 3000) {
+        toastMessage.textContent = msg;
+        toastBox.classList.remove('opacity-0', 'translate-y-3');
+        toastBox.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(state.toastTimeout);
+        state.toastTimeout = setTimeout(() => {
+          toastBox.classList.add('opacity-0', 'translate-y-3');
+          toastBox.classList.remove('opacity-100', 'translate-y-0');
+        }, duration);
+      }
+
+      function updateStatusUI(mode, text) {
+        statusText.textContent = text;
+        statusDot.className = 'w-2 h-2 rounded-full ' + (
+          mode === 'live' ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' :
+          mode === 'loading' ? 'bg-cyan-400 animate-pulse' :
+          'bg-amber-400'
+        );
+      }
+
+      /**
+       * Computes pixel center (x, y) and radius (r) for a pad based on current canvas dimensions.
+       */
+      function getPadGeometry(pad) {
+        const minDim = Math.min(state.canvasW, state.canvasH);
+        const isPortrait = state.canvasH > state.canvasW;
+        // Slightly adjust radius on portrait screens so pads never overlap awkwardly
+        const radiusFactor = isPortrait ? 0.88 : 1.0;
+        const r = Math.max(34, Math.min(92, minDim * pad.rScale * radiusFactor));
+        const x = pad.nx * state.canvasW;
+        const y = pad.ny * state.canvasH;
+        return { x, y, r };
+      }
+
+      /**
+       * Triggers a drum sound and spawns shockwave + spark visual animations.
+       */
+      function triggerPad(pad, velocity = 0.85, hitX = null, hitY = null) {
+        const now = performance.now();
+        if (now - pad.lastHitTime < PAD_COOLDOWN_MS) return;
+
+        pad.lastHitTime = now;
+        pad.hitIntensity = 1.0;
+
+        synth.play(pad.id, velocity);
+
+        const geom = getPadGeometry(pad);
+        const cx = hitX !== null ? hitX : geom.x;
+        const cy = hitY !== null ? hitY : geom.y;
+
+        // Expanding shockwave ring
+        ripples.push({
+          x: geom.x,
+          y: geom.y,
+          radius: geom.r * 0.85,
+          maxRadius: geom.r * (1.75 + velocity * 0.55),
+          color: pad.color,
+          alpha: 0.9,
+        });
+
+        // Glowing spark particles
+        const count = Math.floor(8 + velocity * 10);
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = (1.8 + Math.random() * 4.5) * (0.6 + velocity * 0.6);
+          particles.push({
+            x: cx,
+            y: cy,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            size: 2 + Math.random() * 3.5,
+            color: pad.color,
+            alpha: 1,
+            decay: 0.03 + Math.random() * 0.025,
+          });
+        }
+      }
+
+      // =================================================================
+      // 4. RESPONSIVE CANVAS & VIDEO COVER-MAPPING MATH
+      // =================================================================
+      let videoDrawRect = { dx: 0, dy: 0, dw: 1, dh: 1 };
+
+      function resizeCanvas() {
+        const rect = stageContainer.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        state.canvasW = rect.width;
+        state.canvasH = rect.height;
+        canvas.width = Math.floor(rect.width * dpr);
+        canvas.height = Math.floor(rect.height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      /**
+       * Maps a normalized MediaPipe landmark (0..1) into mirrored canvas pixel coordinates
+       * aligned accurately with the object-fit: cover webcam rendering.
+       */
+      function landmarkToCanvas(lm) {
+        // Horizontally mirrored x
+        const mx = 1 - lm.x;
+        const my = lm.y;
+        return {
+          x: videoDrawRect.dx + mx * videoDrawRect.dw,
+          y: videoDrawRect.dy + my * videoDrawRect.dh,
+        };
+      }
+
+      // =================================================================
+      // 5. MEDIAPIPE HANDS TRACKING SETUP
+      // =================================================================
+      let mpHands = null;
+      let mpCamera = null;
+
+      function initMediaPipe() {
+        if (mpHands) return;
+        if (typeof Hands === 'undefined') {
+          showToast('MediaPipe library failed to load. Check internet connection.');
+          return;
+        }
+
+        mpHands = new Hands({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`,
+        });
+
+        mpHands.setOptions({
+          maxNumHands: 2,
+          modelComplexity: 1,
+          minDetectionConfidence: 0.65,
+          minTrackingConfidence: 0.6,
+        });
+
+        mpHands.onResults((results) => {
+          state.latestHands = results.multiHandLandmarks || [];
+          processHandStrikes(state.latestHands);
+        });
+      }
+
+      async function startCamera() {
+        if (state.cameraActive || state.cameraLoading) return;
+        synth.init();
+        initMediaPipe();
+
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          showToast('Webcam not supported in this browser. Use mouse, touch, or keyboard!');
+          return;
+        }
+
+        state.cameraLoading = true;
+        updateStatusUI('loading', 'Starting Camera & AI...');
+        camBtnLabel.textContent = 'Starting...';
+
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: 'user',
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+            audio: false,
+          });
+
+          videoEl.srcObject = stream;
+          await videoEl.play();
+          state.videoReady = true;
+
+          // Use MediaPipe Camera utility if available, otherwise drive via requestAnimationFrame
+          if (typeof Camera !== 'undefined') {
+            mpCamera = new Camera(videoEl, {
+              onFrame: async () => {
+                if (state.cameraActive && mpHands && videoEl.readyState >= 2) {
+                  await mpHands.send({ image: videoEl });
+                }
+              },
+              width: 1280,
+              height: 720,
+            });
+            await mpCamera.start();
+          } else {
+            // Fallback frame pump
+            const pump = async () => {
+              if (!state.cameraActive) return;
+              if (mpHands && videoEl.readyState >= 2) {
+                await mpHands.send({ image: videoEl });
+              }
+              requestAnimationFrame(pump);
+            };
+            requestAnimationFrame(pump);
+          }
+
+          state.cameraActive = true;
+          state.cameraLoading = false;
+          camBtnLabel.textContent = 'Stop Cam';
+          btnToggleCam.classList.remove('bg-cyan-500/15', 'text-cyan-300', 'border-cyan-500/40');
+          btnToggleCam.classList.add('bg-rose-500/20', 'text-rose-300', 'border-rose-500/40');
+          updateStatusUI('live', 'Hand Tracking Active');
+          showToast('Camera live! Strike the neon pads with your index fingers.');
+        } catch (err) {
+          console.error('Camera error:', err);
+          state.cameraLoading = false;
+          state.cameraActive = false;
+          camBtnLabel.textContent = 'Enable Cam';
+          updateStatusUI('idle', 'Fallback Mode • Mouse / Touch / Keys');
+          showToast('Camera permission denied or unavailable. You can still play by clicking or using keys!');
+        }
+      }
+
+      function stopCamera() {
+        state.cameraActive = false;
+        state.videoReady = false;
+        state.latestHands = [];
+
+        if (mpCamera && typeof mpCamera.stop === 'function') {
+          try { mpCamera.stop(); } catch (_) {}
+          mpCamera = null;
+        }
+        if (videoEl.srcObject) {
+          videoEl.srcObject.getTracks().forEach((t) => t.stop());
+          videoEl.srcObject = null;
+        }
+
+        // Reset hand trackers
+        [0, 1].forEach((idx) => {
+          handTrackers[idx].prevY = null;
+          handTrackers[idx].insidePads.clear();
+          handTrackers[idx].trail = [];
+        });
+
+        camBtnLabel.textContent = 'Enable Cam';
+        btnToggleCam.classList.add('bg-cyan-500/15', 'text-cyan-300', 'border-cyan-500/40');
+        btnToggleCam.classList.remove('bg-rose-500/20', 'text-rose-300', 'border-rose-500/40');
+        updateStatusUI('idle', 'Camera Off • Mouse / Touch / Keys');
+      }
+
+      /**
+       * Evaluates index fingertip (landmark 8) downward velocity & pad collisions.
+       */
+      function processHandStrikes(hands) {
+        const now = performance.now();
+
+        // Sensitivity (1..10) maps to downward velocity threshold in pixels/second
+        // Higher sensitivity => lower velocity threshold required to trigger
+        const velocityThreshold = (11 - state.sensitivity) * 115 + 140; // ~255 px/s (sens 10) to ~1290 px/s (sens 1)
+
+        // Clear unused hand states
+        for (let h = hands.length; h < 2; h++) {
+          handTrackers[h].prevY = null;
+          handTrackers[h].insidePads.clear();
+          handTrackers[h].trail = [];
+        }
+
+        hands.forEach((landmarks, hIdx) => {
+          if (hIdx > 1) return;
+          const tracker = handTrackers[hIdx];
+          const tip = landmarkToCanvas(landmarks[8]); // Index fingertip
+
+          // Update trail for glowing drumstick motion blur
+          tracker.trail.push({ x: tip.x, y: tip.y });
+          if (tracker.trail.length > 7) tracker.trail.shift();
+
+          // Compute downward velocity (positive vy = moving downward on screen)
+          let vy = 0;
+          if (tracker.prevY !== null && now > tracker.prevTime) {
+            const dt = Math.max(0.008, (now - tracker.prevTime) / 1000);
+            const rawVy = (tip.y - tracker.prevY) / dt;
+            tracker.smoothedVy = tracker.smoothedVy * 0.45 + rawVy * 0.55;
+            vy = tracker.smoothedVy;
+          }
+          tracker.prevY = tip.y;
+          tracker.prevTime = now;
+
+          // Check collision against each drum pad
+          drumPads.forEach((pad) => {
+            const geom = getPadGeometry(pad);
+            const dx = tip.x - geom.x;
+            const dy = tip.y - geom.y;
+            const dist = Math.hypot(dx, dy);
+            const isInside = dist <= geom.r * 1.06;
+            const wasInside = tracker.insidePads.has(pad.id);
+
+            if (isInside) {
+              if (state.detectionMode === 'touch') {
+                // Touch Mode: triggers once on entering the pad
+                if (!wasInside) {
+                  const vel = Math.min(1.0, Math.max(0.55, Math.abs(vy) / 1400 + 0.55));
+                  triggerPad(pad, vel, tip.x, tip.y);
+                }
+              } else {
+                // Strike Mode: requires active downward strike motion
+                if (vy >= velocityThreshold) {
+                  const normVel = Math.min(1.0, Math.max(0.35, (vy - velocityThreshold * 0.5) / 1500));
+                  triggerPad(pad, normVel, tip.x, tip.y);
+                }
+              }
+              tracker.insidePads.add(pad.id);
+            } else {
+              tracker.insidePads.delete(pad.id);
+            }
+          });
+        });
+      }
+
+      // =================================================================
+      // 6. MAIN RENDER LOOP (60 FPS STUDIO CANVAS)
+      // =================================================================
+      function renderFrame() {
+        const w = state.canvasW;
+        const h = state.canvasH;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // 1) Draw Background: Mirrored Webcam or Sleek Studio Grid
+        if (state.cameraActive && state.videoReady && videoEl.videoWidth > 0) {
+          const vw = videoEl.videoWidth;
+          const vh = videoEl.videoHeight;
+          const scale = Math.max(w / vw, h / vh);
+          const dw = vw * scale;
+          const dh = vh * scale;
+          const dx = (w - dw) / 2;
+          const dy = (h - dh) / 2;
+          videoDrawRect = { dx, dy, dw, dh };
+
+          ctx.save();
+          // Mirror horizontally for natural air-drumming
+          ctx.translate(w, 0);
+          ctx.scale(-1, 1);
+          ctx.drawImage(videoEl, dx, dy, dw, dh);
+          ctx.restore();
+
+          // Subtle dark studio vignette so neon pads pop sharply
+          const vig = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.25, w / 2, h / 2, Math.max(w, h) * 0.75);
+          vig.addColorStop(0, 'rgba(2, 6, 23, 0.22)');
+          vig.addColorStop(1, 'rgba(2, 6, 23, 0.68)');
+          ctx.fillStyle = vig;
+          ctx.fillRect(0, 0, w, h);
+        } else {
+          // Studio fallback backdrop
+          const bgGrad = ctx.createRadialGradient(w / 2, h * 0.45, 20, w / 2, h / 2, Math.max(w, h) * 0.78);
+          bgGrad.addColorStop(0, '#0f172a');
+          bgGrad.addColorStop(0.55, '#090d1f');
+          bgGrad.addColorStop(1, '#020617');
+          ctx.fillStyle = bgGrad;
+          ctx.fillRect(0, 0, w, h);
+
+          // Subtle perspective studio grid
+          ctx.save();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+          ctx.lineWidth = 1;
+          const step = 48;
+          for (let gx = 0; gx < w; gx += step) {
+            ctx.beginPath();
+            ctx.moveTo(gx, 0);
+            ctx.lineTo(gx, h);
+            ctx.stroke();
+          }
+          for (let gy = 0; gy < h; gy += step) {
+            ctx.beginPath();
+            ctx.moveTo(0, gy);
+            ctx.lineTo(w, gy);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+
+        // 2) Draw Expanding Shockwave Ripples
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const r = ripples[i];
+          r.radius += (r.maxRadius - r.radius) * 0.16;
+          r.alpha -= 0.042;
+          if (r.alpha <= 0.01) {
+            ripples.splice(i, 1);
+            continue;
+          }
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+          ctx.strokeStyle = r.color;
+          ctx.globalAlpha = r.alpha;
+          ctx.lineWidth = 4;
+          ctx.shadowColor = r.color;
+          ctx.shadowBlur = 18;
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // 3) Draw Neon Translucent Drum Pads
+        drumPads.forEach((pad) => {
+          // Smooth hit decay
+          if (pad.hitIntensity > 0) {
+            pad.hitIntensity = Math.max(0, pad.hitIntensity - 0.065);
+          }
+
+          const geom = getPadGeometry(pad);
+          const scaleBoost = 1 + pad.hitIntensity * 0.13;
+          const r = geom.r * scaleBoost;
+
+          ctx.save();
+
+          // Outer glow & glass fill
+          ctx.beginPath();
+          ctx.arc(geom.x, geom.y, r, 0, Math.PI * 2);
+
+          const fillGrad = ctx.createRadialGradient(
+            geom.x, geom.y - r * 0.25, r * 0.1,
+            geom.x, geom.y, r
+          );
+          const baseAlpha = 0.16 + pad.hitIntensity * 0.42;
+          fillGrad.addColorStop(0, hexToRgba(pad.color, baseAlpha + 0.12));
+          fillGrad.addColorStop(1, hexToRgba(pad.color, baseAlpha * 0.45));
+
+          ctx.fillStyle = fillGrad;
+          ctx.shadowColor = pad.color;
+          ctx.shadowBlur = 14 + pad.hitIntensity * 30;
+          ctx.fill();
+
+          // Neon rim
+          ctx.lineWidth = 2.5 + pad.hitIntensity * 3;
+          ctx.strokeStyle = pad.hitIntensity > 0.3 ? '#ffffff' : pad.color;
+          ctx.stroke();
+
+          // Inner concentric drum ring
+          ctx.beginPath();
+          ctx.arc(geom.x, geom.y, r * 0.78, 0, Math.PI * 2);
+          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = hexToRgba(pad.color, 0.35 + pad.hitIntensity * 0.4);
+          ctx.shadowBlur = 0;
+          ctx.stroke();
+
+          // Drum Label
+          ctx.fillStyle = '#ffffff';
+          ctx.font = `800 ${Math.max(11, Math.round(r * 0.22))}px Inter, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.shadowColor = 'rgba(0,0,0,0.85)';
+          ctx.shadowBlur = 6;
+          ctx.fillText(pad.label, geom.x, geom.y - r * 0.06);
+
+          // Keyboard Shortcut Badge
+          const badgeText = pad.id === 'kick' ? 'L / SPACE' : pad.key;
+          ctx.font = `700 ${Math.max(9, Math.round(r * 0.16))}px Inter, sans-serif`;
+          ctx.fillStyle = hexToRgba(pad.color, 0.95);
+          ctx.fillText(`[${badgeText}]`, geom.x, geom.y + r * 0.26);
+
+          ctx.restore();
+        });
+
+        // 4) Draw Spark Particles
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vx *= 0.95;
+          p.vy *= 0.95;
+          p.alpha -= p.decay;
+          if (p.alpha <= 0) {
+            particles.splice(i, 1);
+            continue;
+          }
+          ctx.save();
+          ctx.globalAlpha = p.alpha;
+          ctx.fillStyle = p.color;
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 10;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 5) Draw Tracked Hand Skeletons & Virtual Drumstick Tips
+        if (state.cameraActive && state.latestHands.length > 0) {
+          state.latestHands.forEach((landmarks, hIdx) => {
+            const handColor = hIdx === 0 ? '#38bdf8' : '#f472b6'; // Cyan & Pink for 2 hands
+
+            // Optional full skeleton
+            if (state.showSkeleton) {
+              ctx.save();
+              ctx.strokeStyle = hexToRgba(handColor, 0.55);
+              ctx.lineWidth = 2.5;
+              ctx.lineCap = 'round';
+              ctx.shadowColor = handColor;
+              ctx.shadowBlur = 8;
+
+              HAND_CONNECTIONS.forEach(([a, b]) => {
+                const pa = landmarkToCanvas(landmarks[a]);
+                const pb = landmarkToCanvas(landmarks[b]);
+                ctx.beginPath();
+                ctx.moveTo(pa.x, pa.y);
+                ctx.lineTo(pb.x, pb.y);
+                ctx.stroke();
+              });
+
+              // Joint dots
+              ctx.fillStyle = '#ffffff';
+              for (let j = 0; j < landmarks.length; j++) {
+                if (j === 8) continue; // Index tip drawn specially below
+                const pt = landmarkToCanvas(landmarks[j]);
+                ctx.beginPath();
+                ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2);
+                ctx.fill();
+              }
+              ctx.restore();
+            }
+
+            // Virtual Drumstick Shaft (from index knuckle 5 through tip 8)
+            const knuckle = landmarkToCanvas(landmarks[5]);
+            const tip = landmarkToCanvas(landmarks[8]);
+            const tracker = handTrackers[hIdx];
+
+            // Glowing motion trail
+            if (tracker && tracker.trail.length > 1) {
+              ctx.save();
+              for (let t = 1; t < tracker.trail.length; t++) {
+                const alpha = (t / tracker.trail.length) * 0.5;
+                ctx.strokeStyle = hexToRgba(handColor, alpha);
+                ctx.lineWidth = (t / tracker.trail.length) * 8;
+                ctx.lineCap = 'round';
+                ctx.beginPath();
+                ctx.moveTo(tracker.trail[t - 1].x, tracker.trail[t - 1].y);
+                ctx.lineTo(tracker.trail[t].x, tracker.trail[t].y);
+                ctx.stroke();
+              }
+              ctx.restore();
+            }
+
+            // Drumstick highlight line
+            ctx.save();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            ctx.shadowColor = handColor;
+            ctx.shadowBlur = 16;
+            ctx.beginPath();
+            ctx.moveTo(knuckle.x, knuckle.y);
+            ctx.lineTo(tip.x, tip.y);
+            ctx.stroke();
+
+            // Striking Tip Orb (Virtual Drumstick Bead)
+            ctx.beginPath();
+            ctx.arc(tip.x, tip.y, 11, 0, Math.PI * 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.shadowColor = handColor;
+            ctx.shadowBlur = 22;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(tip.x, tip.y, 16, 0, Math.PI * 2);
+            ctx.strokeStyle = handColor;
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+            ctx.restore();
+          });
+        }
+
+        requestAnimationFrame(renderFrame);
+      }
+
+      function hexToRgba(hex, alpha) {
+        const clean = hex.replace('#', '');
+        const r = parseInt(clean.substring(0, 2), 16);
+        const g = parseInt(clean.substring(2, 4), 16);
+        const b = parseInt(clean.substring(4, 6), 16);
+        return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+      }
+
+      // =================================================================
+      // 7. POINTER (MOUSE / TOUCH) & KEYBOARD FALLBACK CONTROLS
+      // =================================================================
+      function handleCanvasPointer(e) {
+        synth.init();
+        const rect = canvas.getBoundingClientRect();
+        const px = e.clientX - rect.left;
+        const py = e.clientY - rect.top;
+
+        for (const pad of drumPads) {
+          const geom = getPadGeometry(pad);
+          const dist = Math.hypot(px - geom.x, py - geom.y);
+          if (dist <= geom.r * 1.05) {
+            // Closer to center = slightly louder hit
+            const centerFactor = 1 - (dist / (geom.r * 1.1)) * 0.35;
+            triggerPad(pad, Math.max(0.6, centerFactor), px, py);
+            break;
+          }
+        }
+      }
+
+      canvas.addEventListener('pointerdown', handleCanvasPointer);
+
+      // Keyboard shortcuts (A, S, D, F, J, K, L, Space)
+      const keyMap = {
+        KeyA: 'crash',
+        KeyS: 'hihat',
+        KeyD: 'hightom',
+        KeyF: 'snare',
+        KeyJ: 'floortom',
+        KeyK: 'ride',
+        KeyL: 'kick',
+        Space: 'kick',
+      };
+
+      window.addEventListener('keydown', (e) => {
+        // Ignore when typing in BPM input
+        if (document.activeElement === bpmInput) return;
+        if (e.repeat) return;
+
+        const padId = keyMap[e.code];
+        if (padId) {
+          e.preventDefault();
+          synth.init();
+          const pad = drumPads.find((p) => p.id === padId);
+          if (pad) triggerPad(pad, 0.9);
+        }
+      });
+
+      // =================================================================
+      // 8. METRONOME ENGINE
+      // =================================================================
+      function startMetronome() {
+        stopMetronome();
+        synth.init();
+        state.metronomeOn = true;
+        state.metronomeBeat = 0;
+
+        const tick = () => {
+          const isAccent = state.metronomeBeat % 4 === 0;
+          synth.playMetronomeClick(isAccent);
+
+          // Visual beat flash
+          metroDot.className = `w-2.5 h-2.5 rounded-full beat-pulse ${
+            isAccent ? 'bg-cyan-400 shadow-[0_0_10px_#22d3ee]' : 'bg-indigo-400'
+          }`;
+          setTimeout(() => {
+            if (state.metronomeOn) {
+              metroDot.classList.remove('beat-pulse');
+            }
+          }, 150);
+
+          state.metronomeBeat++;
+        };
+
+        tick();
+        const intervalMs = Math.round(60000 / state.bpm);
+        state.metronomeTimer = setInterval(tick, intervalMs);
+        btnMetronome.classList.add('bg-cyan-500/20', 'text-cyan-300');
+      }
+
+      function stopMetronome() {
+        state.metronomeOn = false;
+        if (state.metronomeTimer) {
+          clearInterval(state.metronomeTimer);
+          state.metronomeTimer = null;
+        }
+        metroDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-600 transition-colors';
+        btnMetronome.classList.remove('bg-cyan-500/20', 'text-cyan-300');
+      }
+
+      // =================================================================
+      // 9. HUD BUTTON & OVERLAY EVENT WIRING
+      // =================================================================
+      function dismissOverlay() {
+        welcomeOverlay.classList.add('opacity-0', 'pointer-events-none');
+        setTimeout(() => {
+          welcomeOverlay.style.display = 'none';
+        }, 300);
+      }
+
+      btnStartFull.addEventListener('click', () => {
+        synth.init();
+        dismissOverlay();
+        startCamera();
+      });
+
+      btnStartNoCam.addEventListener('click', () => {
+        synth.init();
+        dismissOverlay();
+        updateStatusUI('idle', 'Audio Ready • Mouse / Touch / Keys');
+        showToast('Audio unlocked! Tap the pads or press A S D F J K L.');
+      });
+
+      btnToggleCam.addEventListener('click', () => {
+        if (state.cameraActive) {
+          stopCamera();
+        } else {
+          startCamera();
+        }
+      });
+
+      // Strike vs Touch Mode
+      function setDetectionMode(mode) {
+        state.detectionMode = mode;
+        if (mode === 'strike') {
+          btnModeStrike.className = 'px-2.5 py-1 rounded-lg bg-indigo-500 text-white shadow transition';
+          btnModeTouch.className = 'px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition';
+          sensitivityWrap.classList.remove('opacity-40');
+          showToast('Strike Mode: Flick fingers downward to hit drums.');
+        } else {
+          btnModeTouch.className = 'px-2.5 py-1 rounded-lg bg-indigo-500 text-white shadow transition';
+          btnModeStrike.className = 'px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition';
+          sensitivityWrap.classList.add('opacity-40');
+          showToast('Touch Mode: Drums trigger immediately when entering a pad.');
+        }
+      }
+
+      btnModeStrike.addEventListener('click', () => setDetectionMode('strike'));
+      btnModeTouch.addEventListener('click', () => setDetectionMode('touch'));
+
+      // Sensitivity Slider
+      sensitivitySlider.addEventListener('input', (e) => {
+        state.sensitivity = parseInt(e.target.value, 10);
+        sensitivityVal.textContent = state.sensitivity;
+      });
+
+      // Skeleton Toggle
+      btnToggleSkeleton.addEventListener('click', () => {
+        state.showSkeleton = !state.showSkeleton;
+        if (state.showSkeleton) {
+          btnToggleSkeleton.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 transition active:scale-95';
+        } else {
+          btnToggleSkeleton.className = 'flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 text-slate-400 border border-slate-700 hover:text-white transition active:scale-95';
+        }
+      });
+
+      // Metronome Controls
+      btnMetronome.addEventListener('click', () => {
+        if (state.metronomeOn) {
+          stopMetronome();
+        } else {
+          startMetronome();
+        }
+      });
+
+      bpmInput.addEventListener('change', () => {
+        let val = parseInt(bpmInput.value, 10);
+        if (isNaN(val)) val = 110;
+        val = Math.max(50, Math.min(200, val));
+        bpmInput.value = val;
+        state.bpm = val;
+        if (state.metronomeOn) {
+          startMetronome();
+        }
+      });
+
+      // =================================================================
+      // 10. INITIALIZATION
+      // =================================================================
+      window.addEventListener('resize', resizeCanvas);
+      window.onload = function () {
+        resizeCanvas();
+        requestAnimationFrame(renderFrame);
+      };
+    })();
+  </script>
+</body>
+</html>
